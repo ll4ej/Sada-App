@@ -95,6 +95,7 @@ class SadaPlatformBleTransport implements SadaTransport {
     if (kind == 'error') {
       _started = false;
       _events.add(SadaTransportError(raw['message']?.toString() ?? 'Bluetooth transport failed'));
+      unawaited(_stopAfterNativeError());
       return;
     }
     if (kind == 'peer') {
@@ -134,6 +135,14 @@ class SadaPlatformBleTransport implements SadaTransport {
       }
     } on FormatException {
       // Ignore malformed or conflicting fragments from a nearby device.
+    }
+  }
+
+  Future<void> _stopAfterNativeError() async {
+    try {
+      await _methods.invokeMethod<void>('stop');
+    } on Object {
+      // The original platform error is already exposed through the event stream.
     }
   }
 
