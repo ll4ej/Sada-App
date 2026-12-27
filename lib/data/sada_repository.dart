@@ -12,7 +12,7 @@ class SadaRepository {
 
   String _newId(String prefix) {
     final bytes = List<int>.generate(16, (_) => _random.nextInt(256));
-    return '$prefix-${base64UrlEncode(bytes).replaceAll('=', '')}';
+    return "$prefix-${base64UrlEncode(bytes).replaceAll("=", "")}";
   }
 
   Future<SadaPost?> createPost(String text) async {
