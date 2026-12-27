@@ -16,6 +16,11 @@ void main() {
     expect(SadaWireCodec.decodeComment(SadaWireCodec.encodeComment(comment)).text, 'أهلاً');
   });
 
+  test('detects frame kind regardless of JSON whitespace or key order', () {
+    expect(SadaWireCodec.decodeKind(utf8.encode('{ "text":"x", "kind" : "comment", "v":1 }')), 'comment');
+    expect(() => SadaWireCodec.decodeKind(utf8.encode('{ "kind":"unknown" }')), throwsFormatException);
+  });
+
   test('rejects wrong message kind and oversized frames', () {
     final comment = SadaComment(id: 'c1', postId: 'p1', authorToken: 'token', text: 'تعليق', createdAt: now);
     expect(() => SadaWireCodec.decodePost(SadaWireCodec.encodeComment(comment)), throwsFormatException);
