@@ -43,7 +43,7 @@ class SadaLocalStore {
   }
 
   Future<List<SadaPost>> getFeed({int limit = 100}) async {
-    final rows = await _database.query('posts', orderBy: 'created_at DESC', limit: limit.clamp(1, 500));
+    final rows = await _database.query('posts', orderBy: 'created_at DESC', limit: limit.clamp(1, 500).toInt());
     return rows.map((row) => SadaPost.fromJson(jsonDecode(row['payload']! as String) as Map<String, Object?>)).where((post) => !post.isExpired).toList(growable: false);
   }
 
