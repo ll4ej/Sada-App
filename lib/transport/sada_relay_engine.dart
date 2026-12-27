@@ -1,0 +1,95 @@
+import 'dart:async';
+
+import '../data/sada_local_store.dart';
+import '../domain/comment.dart';
+import '../domain/post.dart';
+import '../domain/sada_relay_policy.dart';
+import '../domain/sada_wire_codec.dart';
+import 'sada_transport.dart';
+
+/// Connects a real platform transport to local persistence and relay policy.
+/// No radio implementation is provided here; iOS/Android adapters plug in.
+class SadaRelayEngine {
+  SadaRelayEngine({required this.transport, required this.store});
+
+  final SadaTransport transport;
+  final SadaLocalStore store;
+  StreamSubscription<SadaTransportEvent>? _subscription;
+  bool _started = false;
+
+  Future<void> start() async {
+    if (_started) return;
+    _started = true;
+    _subscription = transport.events.listen(_onEvent, onError: (Object _) {});
+    try {
+      await transport.start();
+    } catch (_) {
+      await _subscription?.cancel();
+      _subscription = null;
+      _started = false;
+      rethrow;
+    }
+  }
+
+  Future<void> _onEvent(SadaTransportEvent event) async {
+    if (event is! SadaFrameReceived) return;
+    await handleFrame(event.bytes);
+  }
+
+  /// Validates, deduplicates, persists, then forwards a received frame.
+  /// Malformed or unsupported frames are ignored without disrupting scanning.
+  Future<void> handleFrame(List<int> bytes) async {
+    try {
+      if (bytes.isEmpty || bytes.length > SadaWireCodec.maxFrameBytes) return;
+      // Decode before trusting any field from a radio peer.
+      final first = String.fromCharCodes(bytes.take(1));
+      if (first != '{') return;
+      final kind = _frameKind(bytes);
+      if (kind == 'text') {
+        final post = SadaWireCodec.decodePost(bytes);
+        if (await store.hasSeen(post.id)) return;
+        final queued = await store.getPendingComments(post.id);
+        if (!await store.savePost(post)) return;
+        final forwarded = SadaRelayPolicy.forwardPost(post);
+        if (forwarded != null) await transport.broadcast(SadaWireCodec.encodePost(forwarded));
+        for (final comment in queued) {
+          await _relayComment(comment, post);
+        }
+      } else if (kind == 'comment') {
+        final comment = SadaWireCodec.decodeComment(bytes);
+        if (await store.hasSeen(comment.id)) return;
+        if (!await store.saveComment(comment)) return;
+        final parent = await store.getPost(comment.postId);
+        if (parent != null) await _relayComment(comment, parent);
+      }
+    } on FormatException {
+      // Invalid frames are deliberately dropped.
+    } on Object {
+      // A malformed peer frame must not terminate the event subscription.
+    }
+  }
+
+  String _frameKind(List<int> bytes) {
+    // Codec performs the authoritative JSON validation; this tiny discriminator
+    // only selects the typed decoder and rejects unknown frame kinds.
+    final text = String.fromCharCodes(bytes);
+    if (text.contains('"kind":"text"')) return 'text';
+    if (text.contains('"kind":"comment"')) return 'comment';
+    throw const FormatException('Unknown Sada frame kind');
+  }
+
+  Future<void> _relayComment(SadaComment comment, SadaPost parent) async {
+    final forwarded = SadaRelayPolicy.forwardComment(comment, parent);
+    if (forwarded != null) {
+      await transport.broadcast(SadaWireCodec.encodeComment(forwarded));
+    }
+  }
+
+  Future<void> stop() async {
+    if (!_started) return;
+    _started = false;
+    await _subscription?.cancel();
+    _subscription = null;
+    await transport.stop();
+  }
+}
