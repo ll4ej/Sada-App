@@ -17,6 +17,8 @@ class SadaRelayEngine {
   StreamSubscription<SadaTransportEvent>? _subscription;
   final StreamController<void> _changes = StreamController<void>.broadcast();
   bool _started = false;
+  bool _flushing = false;
+  bool _flushAgain = false;
 
   Stream<void> get changes => _changes.stream;
 
@@ -100,14 +102,26 @@ class SadaRelayEngine {
   /// Sends queued frames in order and removes each only after the adapter
   /// confirms broadcast. Failed frames remain durable for the next start/event.
   Future<void> _flushOutbound() async {
-    final queued = await store.getPendingOutbound();
-    for (final item in queued) {
-      try {
-        await transport.broadcast(item.value);
-        await store.removePendingOutbound(item.key);
-      } on Object {
-        return;
-      }
+    if (_flushing) {
+      _flushAgain = true;
+      return;
+    }
+    _flushing = true;
+    try {
+      do {
+        _flushAgain = false;
+        final queued = await store.getPendingOutbound();
+        for (final item in queued) {
+          try {
+            await transport.broadcast(item.value);
+            await store.removePendingOutbound(item.key);
+          } on Object {
+            return;
+          }
+        }
+      } while (_flushAgain);
+    } finally {
+      _flushing = false;
     }
   }
 
