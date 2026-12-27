@@ -37,6 +37,8 @@ class SadaPlatformBleTransport implements SadaTransport {
   @override
   Future<void> start() async {
     if (_started) return;
+    await _nativeSubscription?.cancel();
+    _nativeSubscription = null;
     _nativeSubscription = _nativeEvents.receiveBroadcastStream().listen(
       _handleNativeEvent,
       onError: (Object error, StackTrace stack) {
