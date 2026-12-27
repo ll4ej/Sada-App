@@ -25,6 +25,7 @@ class SadaPlatformBleTransport implements SadaTransport {
   final StreamController<SadaTransportEvent> _events =
       StreamController<SadaTransportEvent>.broadcast();
   final Map<String, SadaBleReassembler> _reassemblers = {};
+  final Map<String, int> _peerPacketSizes = {};
   StreamSubscription<dynamic>? _nativeSubscription;
   Timer? _expiryTimer;
   int _packetSize;
@@ -91,13 +92,19 @@ class SadaPlatformBleTransport implements SadaTransport {
       ));
       if (raw['reachable'] != true) {
         _reassemblers.remove(peerId);
+        _peerPacketSizes.remove(peerId);
+        _recalculatePacketSize();
       }
       return;
     }
     if (kind == 'mtu') {
       final size = raw['maxPacketSize'];
       if (size is int && size > SadaBleFragmenter.headerBytes) {
-        _packetSize = min(_packetSize, size);
+        _peerPacketSizes[peerId] = size.clamp(
+          SadaBleFragmenter.headerBytes + 1,
+          SadaBleFragmenter.maxPacketBytes,
+        );
+        _recalculatePacketSize();
       }
       return;
     }
@@ -118,6 +125,12 @@ class SadaPlatformBleTransport implements SadaTransport {
     }
   }
 
+  void _recalculatePacketSize() {
+    _packetSize = _peerPacketSizes.isEmpty
+        ? initialPacketSize
+        : _peerPacketSizes.values.reduce(min);
+  }
+
   @override
   Future<void> stop() async {
     if (!_started) return;
@@ -128,6 +141,7 @@ class SadaPlatformBleTransport implements SadaTransport {
     _nativeSubscription = null;
     await _methods.invokeMethod<void>('stop');
     _reassemblers.clear();
+    _peerPacketSizes.clear();
     _packetSize = initialPacketSize;
   }
 
