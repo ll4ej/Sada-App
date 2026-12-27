@@ -2,6 +2,8 @@ import 'dart:math';
 import 'dart:convert';
 import '../domain/comment.dart';
 import '../domain/post.dart';
+import '../domain/sada_wire_codec.dart';
+import '../domain/sada_relay_policy.dart';
 import 'sada_local_store.dart';
 
 /// Application-facing operations for the local-only MVP.
@@ -29,7 +31,7 @@ class SadaRepository {
       hopCount: 0,
       maxHops: 8,
     );
-    return await _store.savePost(post) ? post : null;
+    return await _store.savePost(post, outboundFrame: SadaWireCodec.encodePost(post)) ? post : null;
   }
 
   Future<SadaComment?> createComment({required String postId, required String text}) async {
@@ -42,7 +44,11 @@ class SadaRepository {
       text: normalized,
       createdAt: DateTime.now().toUtc(),
     );
-    return await _store.saveComment(comment) ? comment : null;
+    final parent = await _store.getPost(postId);
+    if (parent == null || parent.isExpired) return null;
+    final outbound = SadaRelayPolicy.forwardComment(comment, parent);
+    final frame = outbound == null ? null : SadaWireCodec.encodeComment(outbound);
+    return await _store.saveComment(comment, outboundFrame: frame) ? comment : null;
   }
 
   Future<List<SadaPost>> loadFeed() async {
