@@ -59,11 +59,18 @@ verified on physical iOS and Android devices.
 
 ## Durable outbound relay queue
 
-The local store schema is now version 4 and includes `pending_outbound`. A
-forwarded frame is written to this queue before attempting broadcast, and is
-removed only after the platform adapter confirms the send. Failed sends remain
-queued and are retried when the transport starts or a peer becomes reachable.
-Queued frames are local-only and expire during the store cleanup window.
+The local store schema is version 4 and includes `pending_outbound`.
+Locally-authored posts and eligible comments are inserted into this durable
+outbox in the same SQLite transaction that stores the original message. Their
+first transmitted frame retains hop count zero; each receiving relay node
+increments the hop count exactly once in its forwarded copy.
+
+For received posts and comments, the relay engine persists the original
+message and its eligible forwarded frame atomically. A forwarded frame is
+removed from the queue only after the platform adapter confirms the send.
+Failed sends remain queued and are retried when the transport starts or a peer
+becomes reachable. The UI still reports content as local-only because no real
+platform transport is currently connected to the app.
 
 The adapter's successful `broadcast` completion must mean the frame has been
 accepted for transmission to currently reachable peers; it must not claim
