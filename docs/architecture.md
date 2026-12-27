@@ -35,11 +35,20 @@ The peer network has no central server. Local SQLite is the durable store on
 each device; radio peers exchange frames directly. No backend is required for
 core discovery, feed, comments, or relay.
 
-## Current limitation
+## Native BLE adapter status
 
-The native folders are generated Flutter scaffolding only. They do not provide
-BLE discovery, advertising, connections, or mesh forwarding until concrete
-native adapters and device tests are implemented.
+The first Android and iOS native BLE adapters are now implemented behind the
+same Flutter method/event channel contract. Both devices advertise and scan
+the same GATT service, exchange bounded BLE fragments, and report peer and MTU
+events to the shared Dart transport. The Dart adapter reassembles complete
+frames per peer before passing them to the relay engine.
+
+This is an initial implementation, not a verified production mesh. Physical
+device testing is still required for cross-platform discovery, GATT writes,
+reconnection, background behavior, multi-hop propagation, and battery impact.
+Android foreground-service support for dependable long-running background
+operation is not included. iOS background BLE modes do not guarantee
+continuous execution and do not overcome force-quit behavior.
 
 
 ## Shared relay engine
