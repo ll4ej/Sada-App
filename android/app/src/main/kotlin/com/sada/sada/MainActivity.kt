@@ -312,7 +312,14 @@ class MainActivity : FlutterActivity() {
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 connectedGatts.remove(address)
                 writableCharacteristics.remove(address)
-                failQueuedWrites(address, "Nearby peer disconnected before all BLE fragments were written")
+                failQueuedWrites(
+                    address,
+                    if (status == BluetoothGatt.GATT_SUCCESS) {
+                        "Nearby peer disconnected before all BLE fragments were written"
+                    } else {
+                        "Nearby peer connection failed (GATT status $status)"
+                    }
+                )
                 gatt.close()
                 emit(mapOf("kind" to "peer", "peerId" to address, "reachable" to false))
             }
