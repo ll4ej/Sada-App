@@ -13,15 +13,19 @@ class SadaLocalStore {
 
   static Future<SadaLocalStore> open({String name = 'sada_v1.db'}) async {
     final root = await getDatabasesPath();
-    final db = await openDatabase(p.join(root, name), version: 2, onCreate: (db, version) async {
+    final db = await openDatabase(p.join(root, name), version: 3, onCreate: (db, version) async {
       await db.execute('CREATE TABLE posts (id TEXT PRIMARY KEY, payload TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL)');
       await db.execute('CREATE TABLE comments (id TEXT PRIMARY KEY, post_id TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL)');
       await db.execute('CREATE INDEX comments_post_idx ON comments(post_id)');
       await db.execute('CREATE TABLE seen_messages (id TEXT PRIMARY KEY, first_seen_at TEXT NOT NULL)');
       await db.execute('CREATE TABLE app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+      await db.execute('CREATE TABLE pending_comments (id TEXT PRIMARY KEY, post_id TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL)');
     }, onUpgrade: (db, oldVersion, newVersion) async {
       if (oldVersion < 2) {
         await db.execute('CREATE TABLE app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+      }
+      if (oldVersion < 3) {
+        await db.execute('CREATE TABLE pending_comments (id TEXT PRIMARY KEY, post_id TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL)');
       }
     });
     return SadaLocalStore._(db);
@@ -32,6 +36,8 @@ class SadaLocalStore {
     return _database.transaction((txn) async {
       final inserted = await txn.insert('posts', {'id': post.id, 'payload': jsonEncode(post.toJson()), 'created_at': post.createdAt.toUtc().toIso8601String(), 'expires_at': post.expiresAt.toUtc().toIso8601String()}, conflictAlgorithm: ConflictAlgorithm.ignore);
       if (inserted == 0) return false;
+      await txn.rawInsert('INSERT OR IGNORE INTO comments (id, post_id, payload, created_at) SELECT id, post_id, payload, created_at FROM pending_comments WHERE post_id = ?', [post.id]);
+      await txn.delete('pending_comments', where: 'post_id = ?', whereArgs: [post.id]);
       await txn.insert('seen_messages', {'id': post.id, 'first_seen_at': DateTime.now().toUtc().toIso8601String()}, conflictAlgorithm: ConflictAlgorithm.ignore);
       return true;
     });
@@ -41,8 +47,8 @@ class SadaLocalStore {
     if (comment.text.trim().isEmpty || comment.text.length > 1000) return false;
     return _database.transaction((txn) async {
       final parent = await txn.query('posts', columns: ['id'], where: 'id = ?', whereArgs: [comment.postId], limit: 1);
-      if (parent.isEmpty) return false;
-      final inserted = await txn.insert('comments', {'id': comment.id, 'post_id': comment.postId, 'payload': jsonEncode(comment.toJson()), 'created_at': comment.createdAt.toUtc().toIso8601String()}, conflictAlgorithm: ConflictAlgorithm.ignore);
+      final table = parent.isEmpty ? 'pending_comments' : 'comments';
+      final inserted = await txn.insert(table, {'id': comment.id, 'post_id': comment.postId, 'payload': jsonEncode(comment.toJson()), 'created_at': comment.createdAt.toUtc().toIso8601String()}, conflictAlgorithm: ConflictAlgorithm.ignore);
       if (inserted == 0) return false;
       await txn.insert('seen_messages', {'id': comment.id, 'first_seen_at': DateTime.now().toUtc().toIso8601String()}, conflictAlgorithm: ConflictAlgorithm.ignore);
       return true;
@@ -70,6 +76,7 @@ class SadaLocalStore {
       final expired = await txn.query('posts', columns: ['id'], where: 'expires_at <= ?', whereArgs: [now]);
       for (final row in expired) { await txn.delete('comments', where: 'post_id = ?', whereArgs: [row['id']]); }
       await txn.delete('posts', where: 'expires_at <= ?', whereArgs: [now]);
+      await txn.delete('pending_comments', where: 'created_at < ?', whereArgs: [DateTime.now().toUtc().subtract(const Duration(days: 30)).toIso8601String()]);
       await txn.delete('seen_messages', where: 'first_seen_at < ?', whereArgs: [DateTime.now().toUtc().subtract(const Duration(days: 30)).toIso8601String()]);
     });
   }
