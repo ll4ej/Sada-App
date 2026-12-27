@@ -8,16 +8,13 @@ relay policy. The same protocol contract is used by iOS and Android.
 ## Transport boundary
 
 `lib/transport/sada_transport.dart` defines the platform-neutral adapter
-contract. It is only an interface: no BLE implementation is present yet.
-Platform adapters must emit complete bounded frames and broadcast encoded
-frames without changing immutable message fields.
+contract. The native adapters expose bounded characteristic-value fragments through
+Flutter platform channels. The Dart adapter reassembles complete frames per
+peer before exposing them to the relay engine.
 
-- iOS: a CoreBluetooth adapter in Swift, exposed to Flutter through a platform
-  channel or a carefully selected plugin. Background behavior must be tested
-  on physical devices and cannot be assumed to run continuously.
-- Android: a Kotlin BLE adapter with explicit permission and lifecycle handling.
-  Background operation also requires device-level testing and may vary by OS
-  version and manufacturer.
+- iOS: CoreBluetooth central and peripheral managers in Swift.
+- Android: BluetoothLeScanner, BluetoothLeAdvertiser, GATT client and GATT
+  server in Kotlin.
 
 ## Relay invariants
 
@@ -60,10 +57,10 @@ the local seen set, persists the original message, then broadcasts a forwarded
 copy with one additional hop. Comments received before their parent are held
 locally and considered for relay when that parent arrives.
 
-This is still transport-independent orchestration. It does not discover peers,
-advertise BLE services, fragment/reassemble BLE packets, or provide background
-execution. Those responsibilities remain with the native adapters and must be
-verified on physical iOS and Android devices.
+The shared engine is connected to the Dart BLE transport. Native discovery,
+advertising, GATT connections, and fragment exchange are implemented in the
+platform adapters. Background execution and end-to-end relay still require
+physical-device verification.
 
 
 ## Durable outbound relay queue
@@ -78,8 +75,8 @@ For received posts and comments, the relay engine persists the original
 message and its eligible forwarded frame atomically. A forwarded frame is
 removed from the queue only after the platform adapter confirms the send.
 Failed sends remain queued and are retried when the transport starts or a peer
-becomes reachable. The UI still reports content as local-only because no real
-platform transport is currently connected to the app.
+becomes reachable. The app starts nearby mode on launch, reports when it is
+waiting for nearby devices, and exposes a control to stop or restart the radio.
 
 The adapter's successful `broadcast` completion must mean the frame has been
 accepted for transmission to currently reachable peers; it must not claim
