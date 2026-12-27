@@ -86,7 +86,7 @@ class SadaBleReassembler {
         packet[6];
     final index = (packet[7] << 8) | packet[8];
     final count = (packet[9] << 8) | packet[10];
-    if (count == 0 || index >= count) {
+    if (count == 0 || count > SadaWireCodec.maxFrameBytes || index >= count) {
       throw const FormatException('Invalid Sada BLE fragment sequence');
     }
 
