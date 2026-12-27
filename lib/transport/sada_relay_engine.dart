@@ -17,22 +17,33 @@ class SadaRelayEngine {
   StreamSubscription<SadaTransportEvent>? _subscription;
   final StreamController<void> _changes = StreamController<void>.broadcast();
   bool _started = false;
+  String? _lastError;
   bool _flushing = false;
   bool _flushAgain = false;
 
   Stream<void> get changes => _changes.stream;
+  bool get isStarted => _started;
+  String? get lastError => _lastError;
 
   Future<void> start() async {
     if (_started) return;
+    await _subscription?.cancel();
+    _subscription = null;
     _started = true;
-    _subscription = transport.events.listen(_onEvent, onError: (Object _) {});
+    _lastError = null;
+    _subscription = transport.events.listen(_onEvent, onError: (Object error) {
+      _lastError = error.toString();
+      _started = false;
+      _changes.add(null);
+    });
     try {
       await transport.start();
       await _flushOutbound();
-    } catch (_) {
+    } catch (error) {
       await _subscription?.cancel();
       _subscription = null;
       _started = false;
+      _lastError = error.toString();
       rethrow;
     }
   }
@@ -43,6 +54,10 @@ class SadaRelayEngine {
         await handleFrame(event.bytes);
       } else if (event is SadaPeerChanged && event.isReachable) {
         await _flushOutbound();
+      } else if (event is SadaTransportError) {
+        _started = false;
+        _lastError = event.message;
+        _changes.add(null);
       }
     } on Object {
       // Keep a transient store/transport failure from breaking peer listening.
@@ -129,7 +144,7 @@ class SadaRelayEngine {
   Future<void> flushPending() => _flushOutbound();
 
   Future<void> stop() async {
-    if (!_started) return;
+    if (!_started && _subscription == null) return;
     _started = false;
     await _subscription?.cancel();
     _subscription = null;
