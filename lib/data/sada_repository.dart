@@ -1,0 +1,53 @@
+import 'dart:math';
+import 'dart:convert';
+import '../domain/comment.dart';
+import '../domain/post.dart';
+import 'sada_local_store.dart';
+
+/// Application-facing operations for the local-only MVP.
+class SadaRepository {
+  SadaRepository(this._store);
+  final SadaLocalStore _store;
+  final Random _random = Random.secure();
+
+  String _newId(String prefix) {
+    final bytes = List<int>.generate(16, (_) => _random.nextInt(256));
+    return '$prefix-${base64UrlEncode(bytes).replaceAll('=', '')}';
+  }
+
+  Future<SadaPost?> createPost(String text) async {
+    final normalized = text.trim();
+    if (normalized.isEmpty || normalized.length > 2000) return null;
+    final now = DateTime.now().toUtc();
+    final post = SadaPost(
+      id: _newId('p'),
+      authorToken: await _store.getOrCreateAuthorToken(),
+      text: normalized,
+      createdAt: now,
+      expiresAt: now.add(const Duration(hours: 24)),
+      hopCount: 0,
+      maxHops: 8,
+    );
+    return await _store.savePost(post) ? post : null;
+  }
+
+  Future<SadaComment?> createComment({required String postId, required String text}) async {
+    final normalized = text.trim();
+    if (normalized.isEmpty || normalized.length > 1000) return null;
+    final comment = SadaComment(
+      id: _newId('c'),
+      postId: postId,
+      authorToken: await _store.getOrCreateAuthorToken(),
+      text: normalized,
+      createdAt: DateTime.now().toUtc(),
+    );
+    return await _store.saveComment(comment) ? comment : null;
+  }
+
+  Future<List<SadaPost>> loadFeed() async {
+    await _store.purgeExpired();
+    return _store.getFeed();
+  }
+
+  Future<List<SadaComment>> loadThread(String postId) => _store.getComments(postId);
+}
