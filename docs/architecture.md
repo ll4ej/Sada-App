@@ -12,7 +12,7 @@
 
 - **Presentation (Flutter):** feed, post composer, thread view, settings and connectivity status.
 - **Domain:** posts, comments, validation, expiry, deduplication and relay policy.
-- **Local persistence:** durable post/comment store plus a seen-message index.
+- **Local persistence:** durable post/comment store, a pending-comment queue for comments that arrive before their parent post, and a seen-message index. Pending comments attach automatically when the parent post arrives.
 - **Wire protocol:** versioned UTF-8 JSON envelope for the first text-only prototype.
 - **Platform adapters:** native iOS and Android discovery/transport implementations exposed to Dart through platform channels or a federated plugin boundary.
 
