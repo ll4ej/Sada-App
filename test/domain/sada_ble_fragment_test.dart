@@ -1,0 +1,67 @@
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sada/domain/sada_ble_fragment.dart';
+
+void main() {
+  test('reassembles a frame when fragments arrive out of order', () {
+    final original = Uint8List.fromList(List<int>.generate(700, (i) => i % 251));
+    final packets = SadaBleFragmenter.fragment(
+      original,
+      transferId: 0x1234abcd,
+      maxPacketSize: 64,
+    );
+    final receiver = SadaBleReassembler();
+    Uint8List? result;
+    for (final packet in packets.reversed) {
+      result = receiver.add(packet) ?? result;
+    }
+    expect(result, orderedEquals(original));
+  });
+
+  test('accepts identical duplicate fragments without corrupting transfer', () {
+    final original = Uint8List.fromList(List<int>.generate(90, (i) => i));
+    final packets = SadaBleFragmenter.fragment(
+      original,
+      transferId: 7,
+      maxPacketSize: 32,
+    );
+    final receiver = SadaBleReassembler();
+    expect(receiver.add(packets.first), isNull);
+    expect(receiver.add(packets.first), isNull);
+    Uint8List? result;
+    for (final packet in packets.skip(1)) {
+      result = receiver.add(packet) ?? result;
+    }
+    expect(result, orderedEquals(original));
+  });
+
+  test('rejects malformed fragments and impossible transfer ids', () {
+    final receiver = SadaBleReassembler();
+    expect(() => receiver.add([1, 2, 3]), throwsFormatException);
+    expect(
+      () => SadaBleFragmenter.fragment([1], transferId: -1, maxPacketSize: 20),
+      throwsFormatException,
+    );
+    expect(
+      () => SadaBleFragmenter.fragment([1], transferId: 1, maxPacketSize: 11),
+      throwsFormatException,
+    );
+  });
+
+  test('bounds the number of concurrent transfers', () {
+    final packetsA = SadaBleFragmenter.fragment(
+      List<int>.filled(30, 1),
+      transferId: 1,
+      maxPacketSize: 20,
+    );
+    final packetsB = SadaBleFragmenter.fragment(
+      List<int>.filled(30, 2),
+      transferId: 2,
+      maxPacketSize: 20,
+    );
+    final receiver = SadaBleReassembler(maxConcurrentTransfers: 1);
+    expect(receiver.add(packetsA.first), isNull);
+    expect(() => receiver.add(packetsB.first), throwsFormatException);
+  });
+}
