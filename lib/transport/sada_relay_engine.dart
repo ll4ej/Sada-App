@@ -23,6 +23,7 @@ class SadaRelayEngine {
     _subscription = transport.events.listen(_onEvent, onError: (Object _) {});
     try {
       await transport.start();
+      await _flushOutbound();
     } catch (_) {
       await _subscription?.cancel();
       _subscription = null;
@@ -49,7 +50,9 @@ class SadaRelayEngine {
         final queued = await store.getPendingComments(post.id);
         if (!await store.savePost(post)) return;
         final forwarded = SadaRelayPolicy.forwardPost(post);
-        if (forwarded != null) await transport.broadcast(SadaWireCodec.encodePost(forwarded));
+        if (forwarded != null) {
+          await store.enqueueOutbound('post:${post.id}', SadaWireCodec.encodePost(forwarded));
+        }
         for (final comment in queued) {
           await _relayComment(comment, post);
         }
@@ -60,6 +63,7 @@ class SadaRelayEngine {
         final parent = await store.getPost(comment.postId);
         if (parent != null) await _relayComment(comment, parent);
       }
+      await _flushOutbound();
     } on FormatException {
       // Invalid frames are deliberately dropped.
     } on Object {
@@ -70,7 +74,21 @@ class SadaRelayEngine {
   Future<void> _relayComment(SadaComment comment, SadaPost parent) async {
     final forwarded = SadaRelayPolicy.forwardComment(comment, parent);
     if (forwarded != null) {
-      await transport.broadcast(SadaWireCodec.encodeComment(forwarded));
+      await store.enqueueOutbound('comment:${comment.id}', SadaWireCodec.encodeComment(forwarded));
+    }
+  }
+
+  /// Sends queued frames in order and removes each only after the adapter
+  /// confirms broadcast. Failed frames remain durable for the next start/event.
+  Future<void> _flushOutbound() async {
+    final queued = await store.getPendingOutbound();
+    for (final item in queued) {
+      try {
+        await transport.broadcast(item.value);
+        await store.removePendingOutbound(item.key);
+      } on Object {
+        return;
+      }
     }
   }
 
