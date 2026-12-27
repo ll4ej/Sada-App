@@ -326,10 +326,22 @@ class MainActivity : FlutterActivity() {
         }
 
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
-            if (status != BluetoothGatt.GATT_SUCCESS) return
-            val characteristic = gatt.getService(SERVICE_UUID)?.getCharacteristic(FRAME_UUID) ?: return
-            writableCharacteristics[gatt.device.address] = characteristic
-            emit(mapOf("kind" to "peer", "peerId" to gatt.device.address, "reachable" to true))
+            val address = gatt.device.address
+            val characteristic = if (status == BluetoothGatt.GATT_SUCCESS) {
+                gatt.getService(SERVICE_UUID)?.getCharacteristic(FRAME_UUID)
+            } else {
+                null
+            }
+            if (characteristic == null) {
+                connectedGatts.remove(address)
+                writableCharacteristics.remove(address)
+                failQueuedWrites(address, "Nearby peer does not expose the Sada BLE service (status $status)")
+                emit(mapOf("kind" to "peer", "peerId" to address, "reachable" to false))
+                try { gatt.disconnect() } catch (_: SecurityException) { gatt.close() }
+                return
+            }
+            writableCharacteristics[address] = characteristic
+            emit(mapOf("kind" to "peer", "peerId" to address, "reachable" to true))
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                 gatt.requestMtu(185)
             }
