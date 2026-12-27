@@ -55,12 +55,11 @@ class SadaRelayEngine {
         final post = SadaWireCodec.decodePost(bytes);
         if (await store.hasSeen(post.id)) return;
         final queued = await store.getPendingComments(post.id);
-        if (!await store.savePost(post)) return;
         final forwarded = SadaRelayPolicy.forwardPost(post);
-        await store.savePost(
+        if (!await store.savePost(
           post,
           outboundFrame: forwarded == null ? null : SadaWireCodec.encodePost(forwarded),
-        );
+        )) return;
         for (final comment in queued) {
           await _relayComment(comment, post);
         }
