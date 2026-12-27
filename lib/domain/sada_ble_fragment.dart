@@ -64,14 +64,22 @@ class SadaBleFragmenter {
 
 /// Reassembles out-of-order BLE fragments, with bounded concurrent memory.
 class SadaBleReassembler {
-  SadaBleReassembler({this.maxConcurrentTransfers = 4})
-      : assert(maxConcurrentTransfers > 0);
+  SadaBleReassembler({
+    this.maxConcurrentTransfers = 4,
+    this.assemblyTimeout = const Duration(seconds: 30),
+    DateTime Function()? clock,
+  })  : _clock = clock ?? DateTime.now,
+        assert(maxConcurrentTransfers > 0),
+        assert(assemblyTimeout > Duration.zero);
 
   final int maxConcurrentTransfers;
+  final Duration assemblyTimeout;
+  final DateTime Function() _clock;
   final Map<int, _SadaBleAssembly> _assemblies = {};
 
   /// Returns a complete Sada frame once all fragments arrive; otherwise null.
   Uint8List? add(List<int> packet) {
+    expireStaleTransfers();
     if (packet.length <= SadaBleFragmenter.headerBytes ||
         packet.length > SadaBleFragmenter.maxPacketBytes ||
         packet[0] != 0x53 ||
@@ -95,7 +103,10 @@ class SadaBleReassembler {
       if (_assemblies.length >= maxConcurrentTransfers) {
         throw const FormatException('Too many concurrent BLE transfers');
       }
-      assembly = _SadaBleAssembly(count);
+      if (maxConcurrentTransfers <= 0) {
+        throw const FormatException('Concurrent BLE transfers are disabled');
+      }
+      assembly = _SadaBleAssembly(count, _clock());
       _assemblies[transferId] = assembly;
     } else if (assembly.count != count) {
       _assemblies.remove(transferId);
@@ -133,6 +144,21 @@ class SadaBleReassembler {
     return result;
   }
 
+  /// Drops incomplete transfers older than [assemblyTimeout].
+  ///
+  /// Call this periodically while connected; [add] also performs cleanup.
+  int expireStaleTransfers() {
+    final cutoff = _clock().subtract(assemblyTimeout);
+    final expired = _assemblies.entries
+        .where((entry) => !entry.value.createdAt.isAfter(cutoff))
+        .map((entry) => entry.key)
+        .toList(growable: false);
+    for (final transferId in expired) {
+      _assemblies.remove(transferId);
+    }
+    return expired.length;
+  }
+
   void discard(int transferId) => _assemblies.remove(transferId);
 
   static bool _sameBytes(List<int> a, List<int> b) {
@@ -145,9 +171,11 @@ class SadaBleReassembler {
 }
 
 class _SadaBleAssembly {
-  _SadaBleAssembly(this.count) : parts = List<Uint8List?>.filled(count, null);
+  _SadaBleAssembly(this.count, this.createdAt)
+      : parts = List<Uint8List?>.filled(count, null);
 
   final int count;
+  final DateTime createdAt;
   final List<Uint8List?> parts;
   int received = 0;
   int totalBytes = 0;
