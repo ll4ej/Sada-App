@@ -244,7 +244,10 @@ private final class SadaBleBridge: NSObject, FlutterStreamHandler,
 
   func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
     guard error == nil,
-          let service = peripheral.services?.first(where: { $0.uuid == Self.serviceId }) else { return }
+          let service = peripheral.services?.first(where: { $0.uuid == Self.serviceId }) else {
+      central.cancelPeripheralConnection(peripheral)
+      return
+    }
     peripheral.discoverCharacteristics([Self.frameId], for: service)
   }
 
@@ -252,7 +255,10 @@ private final class SadaBleBridge: NSObject, FlutterStreamHandler,
                   didDiscoverCharacteristicsFor service: CBService,
                   error: Error?) {
     guard error == nil,
-          let characteristic = service.characteristics?.first(where: { $0.uuid == Self.frameId }) else { return }
+          let characteristic = service.characteristics?.first(where: { $0.uuid == Self.frameId }) else {
+      central.cancelPeripheralConnection(peripheral)
+      return
+    }
     writableCharacteristics[peripheral.identifier] = characteristic
     emit(["kind": "peer", "peerId": peripheral.identifier.uuidString, "reachable": true])
     let maximum = max(20, peripheral.maximumWriteValueLength(for: .withResponse))
