@@ -57,18 +57,22 @@ class SadaRelayEngine {
         final queued = await store.getPendingComments(post.id);
         if (!await store.savePost(post)) return;
         final forwarded = SadaRelayPolicy.forwardPost(post);
-        if (forwarded != null) {
-          await store.enqueueOutbound('post:${post.id}', SadaWireCodec.encodePost(forwarded));
-        }
+        await store.savePost(
+          post,
+          outboundFrame: forwarded == null ? null : SadaWireCodec.encodePost(forwarded),
+        );
         for (final comment in queued) {
           await _relayComment(comment, post);
         }
       } else if (kind == 'comment') {
         final comment = SadaWireCodec.decodeComment(bytes);
         if (await store.hasSeen(comment.id)) return;
-        if (!await store.saveComment(comment)) return;
         final parent = await store.getPost(comment.postId);
-        if (parent != null) await _relayComment(comment, parent);
+        final forwarded = parent == null ? null : SadaRelayPolicy.forwardComment(comment, parent);
+        if (!await store.saveComment(
+          comment,
+          outboundFrame: forwarded == null ? null : SadaWireCodec.encodeComment(forwarded),
+        )) return;
       }
       await _flushOutbound();
     } on FormatException {
