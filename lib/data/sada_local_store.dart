@@ -35,7 +35,7 @@ class SadaLocalStore {
     return SadaLocalStore._(db);
   }
 
-  Future<bool> savePost(SadaPost post) async {
+  Future<bool> savePost(SadaPost post, {List<int>? outboundFrame}) async {
     if (post.isExpired || post.text.trim().isEmpty || post.text.length > 2000) return false;
     return _database.transaction((txn) async {
       final inserted = await txn.insert('posts', {'id': post.id, 'payload': jsonEncode(post.toJson()), 'created_at': post.createdAt.toUtc().toIso8601String(), 'expires_at': post.expiresAt.toUtc().toIso8601String()}, conflictAlgorithm: ConflictAlgorithm.ignore);
@@ -43,11 +43,18 @@ class SadaLocalStore {
       await txn.rawInsert('INSERT OR IGNORE INTO comments (id, post_id, payload, created_at) SELECT id, post_id, payload, created_at FROM pending_comments WHERE post_id = ?', [post.id]);
       await txn.delete('pending_comments', where: 'post_id = ?', whereArgs: [post.id]);
       await txn.insert('seen_messages', {'id': post.id, 'first_seen_at': DateTime.now().toUtc().toIso8601String()}, conflictAlgorithm: ConflictAlgorithm.ignore);
+      if (outboundFrame != null) {
+        await txn.insert('pending_outbound', {
+          'id': 'post:${post.id}',
+          'frame': base64Encode(outboundFrame),
+          'queued_at': DateTime.now().toUtc().toIso8601String(),
+        }, conflictAlgorithm: ConflictAlgorithm.ignore);
+      }
       return true;
     });
   }
 
-  Future<bool> saveComment(SadaComment comment) async {
+  Future<bool> saveComment(SadaComment comment, {List<int>? outboundFrame}) async {
     if (comment.text.trim().isEmpty || comment.text.length > 1000) return false;
     return _database.transaction((txn) async {
       final parent = await txn.query('posts', columns: ['id'], where: 'id = ?', whereArgs: [comment.postId], limit: 1);
@@ -55,6 +62,13 @@ class SadaLocalStore {
       final inserted = await txn.insert(table, {'id': comment.id, 'post_id': comment.postId, 'payload': jsonEncode(comment.toJson()), 'created_at': comment.createdAt.toUtc().toIso8601String()}, conflictAlgorithm: ConflictAlgorithm.ignore);
       if (inserted == 0) return false;
       await txn.insert('seen_messages', {'id': comment.id, 'first_seen_at': DateTime.now().toUtc().toIso8601String()}, conflictAlgorithm: ConflictAlgorithm.ignore);
+      if (outboundFrame != null) {
+        await txn.insert('pending_outbound', {
+          'id': 'comment:${comment.id}',
+          'frame': base64Encode(outboundFrame),
+          'queued_at': DateTime.now().toUtc().toIso8601String(),
+        }, conflictAlgorithm: ConflictAlgorithm.ignore);
+      }
       return true;
     });
   }
