@@ -13,12 +13,16 @@ class SadaLocalStore {
 
   static Future<SadaLocalStore> open({String name = 'sada_v1.db'}) async {
     final root = await getDatabasesPath();
-    final db = await openDatabase(p.join(root, name), version: 1, onCreate: (db, version) async {
+    final db = await openDatabase(p.join(root, name), version: 2, onCreate: (db, version) async {
       await db.execute('CREATE TABLE posts (id TEXT PRIMARY KEY, payload TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL)');
       await db.execute('CREATE TABLE comments (id TEXT PRIMARY KEY, post_id TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL)');
       await db.execute('CREATE INDEX comments_post_idx ON comments(post_id)');
       await db.execute('CREATE TABLE seen_messages (id TEXT PRIMARY KEY, first_seen_at TEXT NOT NULL)');
       await db.execute('CREATE TABLE app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+    }, onUpgrade: (db, oldVersion, newVersion) async {
+      if (oldVersion < 2) {
+        await db.execute('CREATE TABLE app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+      }
     });
     return SadaLocalStore._(db);
   }
