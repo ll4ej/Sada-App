@@ -159,8 +159,8 @@ class MainActivity : FlutterActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode != REQUEST_BLE_PERMISSIONS) return
         val result = pendingStartResult ?: return
-        pendingStartResult = null
         if (!hasBlePermissions()) {
+            pendingStartResult = null
             result.error("ble_permission_denied", "Sada needs nearby Bluetooth permissions to discover peers", null)
             return
         }
@@ -191,7 +191,6 @@ class MainActivity : FlutterActivity() {
         )
         service.addCharacteristic(frame)
         if (!gattServer!!.addService(service)) {
-            stopBle()
             throw IllegalStateException("Could not register the Sada BLE service")
         }
 
@@ -253,7 +252,7 @@ class MainActivity : FlutterActivity() {
 
     private val serverCallback = object : BluetoothGattServerCallback() {
         override fun onServiceAdded(status: Int, service: BluetoothGattService) {
-            if (service.uuid != SERVICE_UUID) return
+            if (gattServer == null || service.uuid != SERVICE_UUID) return
             if (status != BluetoothGatt.GATT_SUCCESS) {
                 val result = pendingStartResult
                 pendingStartResult = null
