@@ -55,3 +55,17 @@ This is still transport-independent orchestration. It does not discover peers,
 advertise BLE services, fragment/reassemble BLE packets, or provide background
 execution. Those responsibilities remain with the native adapters and must be
 verified on physical iOS and Android devices.
+
+
+## Durable outbound relay queue
+
+The local store schema is now version 4 and includes `pending_outbound`. A
+forwarded frame is written to this queue before attempting broadcast, and is
+removed only after the platform adapter confirms the send. Failed sends remain
+queued and are retried when the transport starts or a peer becomes reachable.
+Queued frames are local-only and expire during the store cleanup window.
+
+The adapter's successful `broadcast` completion must mean the frame has been
+accepted for transmission to currently reachable peers; it must not claim
+delivery to every device. Mesh propagation still depends on each receiving
+device's own relay engine.
