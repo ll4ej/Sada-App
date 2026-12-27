@@ -40,3 +40,11 @@ final class SadaPeerChanged extends SadaTransportEvent {
   final String peerId;
   final bool isReachable;
 }
+
+
+/// A platform BLE failure that requires the nearby mode to be restarted.
+final class SadaTransportError extends SadaTransportEvent {
+  const SadaTransportError(this.message);
+
+  final String message;
+}
