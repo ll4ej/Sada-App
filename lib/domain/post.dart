@@ -21,7 +21,10 @@ class SadaPost {
   final int hopCount;
   final int maxHops;
 
-  bool get isExpired => !DateTime.now().toUtc().isBefore(expiresAt);
+  bool get isExpired => isExpiredAt(DateTime.now().toUtc());
+
+  bool isExpiredAt(DateTime instant) =>
+      !instant.toUtc().isBefore(expiresAt.toUtc());
 
   bool get canRelay => !isExpired && hopCount < maxHops;
 
@@ -62,18 +65,18 @@ class SadaPost {
       throw const FormatException('Invalid relay limits');
     }
     return SadaPost(
-      id: _requiredString(json, 'id'),
-      authorToken: _requiredString(json, 'author_token'),
+      id: _requiredPostString(json, 'id'),
+      authorToken: _requiredPostString(json, 'author_token'),
       text: text,
-      createdAt: DateTime.parse(_requiredString(json, 'created_at')).toUtc(),
-      expiresAt: DateTime.parse(_requiredString(json, 'expires_at')).toUtc(),
+      createdAt: DateTime.parse(_requiredPostString(json, 'created_at')).toUtc(),
+      expiresAt: DateTime.parse(_requiredPostString(json, 'expires_at')).toUtc(),
       hopCount: hopCount,
       maxHops: maxHops,
     );
   }
 }
 
-String _requiredString(Map<String, Object?> json, String key) {
+String _requiredPostString(Map<String, Object?> json, String key) {
   final value = json[key];
   if (value is! String || value.isEmpty) {
     throw FormatException('Missing or invalid $key');
