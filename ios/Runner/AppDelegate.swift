@@ -128,13 +128,15 @@ private final class SadaBleBridge: NSObject, FlutterStreamHandler,
 
   private func startIfReady() {
     guard started else { return }
-    if central.state == .poweredOn {
+    if central.state == .poweredOn && !scanning {
       central.scanForPeripherals(
         withServices: [Self.serviceId],
         options: [CBCentralManagerScanOptionAllowDuplicatesKey: false]
       )
+      scanning = true
     }
-    if peripheralManager.state == .poweredOn && !serviceAdded {
+    if peripheralManager.state == .poweredOn && !serviceAdded && !serviceAdding {
+      serviceAdding = true
       let characteristic = CBMutableCharacteristic(
         type: Self.frameId,
         properties: [.write, .writeWithoutResponse],
@@ -179,6 +181,7 @@ private final class SadaBleBridge: NSObject, FlutterStreamHandler,
   func peripheralManager(_ peripheral: CBPeripheralManager,
                          didAdd service: CBService,
                          error: Error?) {
+    serviceAdding = false
     guard started else { return }
     guard error == nil else {
       pendingStart?(FlutterError(code: "ble_service_failed", message: error!.localizedDescription, details: nil))
@@ -225,8 +228,9 @@ private final class SadaBleBridge: NSObject, FlutterStreamHandler,
     writeQueues.removeValue(forKey: peripheral.identifier)
     activeWrites.remove(peripheral.identifier)
     emit(["kind": "peer", "peerId": peripheral.identifier.uuidString, "reachable": false])
-    if started && central.state == .poweredOn {
+    if started && central.state == .poweredOn && !scanning {
       central.scanForPeripherals(withServices: [Self.serviceId], options: nil)
+      scanning = true
     }
   }
 
@@ -315,6 +319,8 @@ private final class SadaBleBridge: NSObject, FlutterStreamHandler,
     started = false
     pendingStart = nil
     central.stopScan()
+    scanning = false
+    serviceAdding = false
     peripheralManager.stopAdvertising()
     peripheralManager.removeAllServices()
     for peer in peers.values {
