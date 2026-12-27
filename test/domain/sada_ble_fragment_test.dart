@@ -53,6 +53,25 @@ void main() {
     );
   });
 
+  test('expires incomplete transfers after their timeout', () {
+    var now = DateTime.utc(2026, 12, 27);
+    final packets = SadaBleFragmenter.fragment(
+      List<int>.filled(40, 3),
+      transferId: 99,
+      maxPacketSize: 20,
+    );
+    final receiver = SadaBleReassembler(
+      assemblyTimeout: const Duration(seconds: 5),
+      clock: () => now,
+    );
+    expect(receiver.add(packets.first), isNull);
+    now = now.add(const Duration(seconds: 6));
+    expect(receiver.expireStaleTransfers(), 1);
+    expect(receiver.expireStaleTransfers(), 0);
+    // The expired transfer ID can be reused for a fresh attempt.
+    expect(receiver.add(packets.first), isNull);
+  });
+
   test('bounds the number of concurrent transfers', () {
     final packetsA = SadaBleFragmenter.fragment(
       List<int>.filled(30, 1),
