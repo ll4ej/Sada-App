@@ -117,8 +117,10 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun hasBlePermissions(): Boolean =
-        requiredPermissions().all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+    private fun hasBlePermissions(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+        return requiredPermissions().all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+    }
 
     private fun startWithPermissions(result: MethodChannel.Result) {
         if (!hasBlePermissions()) {
