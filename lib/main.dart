@@ -64,7 +64,15 @@ class _SadaHomePageState extends State<SadaHomePage> {
         _loading = false;
         _error = null;
       });
-      _changesSubscription = relayEngine.changes.listen((_) => _refresh());
+      _changesSubscription = relayEngine.changes.listen((_) {
+        _refresh();
+        if (mounted) {
+          setState(() {
+            _nearbyEnabled = relayEngine.isStarted;
+            _nearbyError = relayEngine.lastError;
+          });
+        }
+      });
       unawaited(_startNearby());
     } catch (error) {
       if (!mounted) return;
