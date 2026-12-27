@@ -232,7 +232,8 @@ private final class SadaBleBridge: NSObject, FlutterStreamHandler,
                       error: Error?) {
     peers.removeValue(forKey: peripheral.identifier)
     writableCharacteristics.removeValue(forKey: peripheral.identifier)
-    writeQueues.removeValue(forKey: peripheral.identifier)
+    failQueuedWrites(for: peripheral.identifier,
+                     reason: "Nearby peer disconnected before all BLE fragments were written")
     activeWrites.remove(peripheral.identifier)
     emit(["kind": "peer", "peerId": peripheral.identifier.uuidString, "reachable": false])
     if started && central.state == .poweredOn && !scanning {
@@ -312,6 +313,13 @@ private final class SadaBleBridge: NSObject, FlutterStreamHandler,
     }
   }
 
+  private func failQueuedWrites(for peerId: UUID, reason: String) {
+    let pending = writeQueues.removeValue(forKey: peerId) ?? []
+    for write in pending {
+      write.batch.finish(success: false, message: reason)
+    }
+  }
+
   private func startNextWrite(for peer: CBPeripheral) {
     let id = peer.identifier
     guard !activeWrites.contains(id),
@@ -335,7 +343,10 @@ private final class SadaBleBridge: NSObject, FlutterStreamHandler,
     }
     peers.removeAll()
     writableCharacteristics.removeAll()
-    writeQueues.removeAll()
+    for peerId in Array(writeQueues.keys) {
+      failQueuedWrites(for: peerId,
+                       reason: "Nearby Bluetooth stopped before all BLE fragments were written")
+    }
     activeWrites.removeAll()
     frameCharacteristic = nil
     serviceAdded = false
