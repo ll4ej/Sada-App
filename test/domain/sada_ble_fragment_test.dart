@@ -40,6 +40,10 @@ void main() {
     final receiver = SadaBleReassembler();
     expect(() => receiver.add([1, 2, 3]), throwsFormatException);
     expect(
+      () => receiver.add([0x53, 0x44, 1, 0, 0, 0, 1, 0, 0, 0xff, 0xff, 9]),
+      throwsFormatException,
+    );
+    expect(
       () => SadaBleFragmenter.fragment([1], transferId: -1, maxPacketSize: 20),
       throwsFormatException,
     );
