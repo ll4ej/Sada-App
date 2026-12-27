@@ -72,3 +72,8 @@ connections, reconnect behavior, MTU negotiation, packet loss, and battery
 impact are still open device-test items.
 
 No central server is involved in discovery or message relay.
+
+
+## Disconnect and shutdown behavior
+
+When a peer disconnects, the native adapter fails every queued fragment batch for that peer instead of silently dropping its write queue. Stopping nearby mode also fails any outstanding batches. The Dart relay engine therefore retains its durable outbound frames for a later retry rather than waiting indefinitely on a native broadcast call.
