@@ -90,6 +90,11 @@ class SadaPlatformBleTransport implements SadaTransport {
     if (raw is! Map) return;
     final kind = raw['kind'];
     final peerId = raw['peerId']?.toString() ?? 'unknown';
+    if (kind == 'error') {
+      _started = false;
+      _events.add(SadaTransportError(raw['message']?.toString() ?? 'Bluetooth transport failed'));
+      return;
+    }
     if (kind == 'peer') {
       _events.add(SadaPeerChanged(
         peerId: peerId,
@@ -138,7 +143,7 @@ class SadaPlatformBleTransport implements SadaTransport {
 
   @override
   Future<void> stop() async {
-    if (!_started) return;
+    if (!_started && _nativeSubscription == null) return;
     _started = false;
     _expiryTimer?.cancel();
     _expiryTimer = null;
