@@ -13,19 +13,23 @@ class SadaLocalStore {
 
   static Future<SadaLocalStore> open({String name = 'sada_v1.db'}) async {
     final root = await getDatabasesPath();
-    final db = await openDatabase(p.join(root, name), version: 3, onCreate: (db, version) async {
+    final db = await openDatabase(p.join(root, name), version: 4, onCreate: (db, version) async {
       await db.execute('CREATE TABLE posts (id TEXT PRIMARY KEY, payload TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL)');
       await db.execute('CREATE TABLE comments (id TEXT PRIMARY KEY, post_id TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL)');
       await db.execute('CREATE INDEX comments_post_idx ON comments(post_id)');
       await db.execute('CREATE TABLE seen_messages (id TEXT PRIMARY KEY, first_seen_at TEXT NOT NULL)');
       await db.execute('CREATE TABLE app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
       await db.execute('CREATE TABLE pending_comments (id TEXT PRIMARY KEY, post_id TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL)');
+      await db.execute('CREATE TABLE pending_outbound (id TEXT PRIMARY KEY, frame TEXT NOT NULL, queued_at TEXT NOT NULL)');
     }, onUpgrade: (db, oldVersion, newVersion) async {
       if (oldVersion < 2) {
         await db.execute('CREATE TABLE app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
       }
       if (oldVersion < 3) {
         await db.execute('CREATE TABLE pending_comments (id TEXT PRIMARY KEY, post_id TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL)');
+      }
+      if (oldVersion < 4) {
+        await db.execute('CREATE TABLE pending_outbound (id TEXT PRIMARY KEY, frame TEXT NOT NULL, queued_at TEXT NOT NULL)');
       }
     });
     return SadaLocalStore._(db);
@@ -91,9 +95,32 @@ class SadaLocalStore {
       await txn.delete('posts', where: 'expires_at <= ?', whereArgs: [now]);
       await txn.delete('pending_comments', where: 'created_at < ?', whereArgs: [DateTime.now().toUtc().subtract(const Duration(days: 30)).toIso8601String()]);
       await txn.delete('seen_messages', where: 'first_seen_at < ?', whereArgs: [DateTime.now().toUtc().subtract(const Duration(days: 30)).toIso8601String()]);
+      await txn.delete('pending_outbound', where: 'queued_at < ?', whereArgs: [DateTime.now().toUtc().subtract(const Duration(days: 30)).toIso8601String()]);
     });
   }
 
+
+  /// Persist a frame before attempting radio transmission so temporary
+  /// disconnections do not lose a relay after the message is marked as seen.
+  Future<void> enqueueOutbound(String id, List<int> frame) async {
+    await _database.insert('pending_outbound', {
+      'id': id,
+      'frame': base64Encode(frame),
+      'queued_at': DateTime.now().toUtc().toIso8601String(),
+    }, conflictAlgorithm: ConflictAlgorithm.ignore);
+  }
+
+  Future<List<MapEntry<String, List<int>>>> getPendingOutbound({int limit = 100}) async {
+    final rows = await _database.query('pending_outbound', orderBy: 'queued_at ASC', limit: limit.clamp(1, 500).toInt());
+    return rows.map((row) => MapEntry(
+      row['id']! as String,
+      base64Decode(row['frame']! as String),
+    )).toList(growable: false);
+  }
+
+  Future<void> removePendingOutbound(String id) async {
+    await _database.delete('pending_outbound', where: 'id = ?', whereArgs: [id]);
+  }
 
   /// Stable random token for this installation; never display it as a username.
   Future<String> getOrCreateAuthorToken() async {
