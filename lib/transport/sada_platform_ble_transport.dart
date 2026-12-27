@@ -50,7 +50,7 @@ class SadaPlatformBleTransport implements SadaTransport {
         _packetSize = negotiated.clamp(
           SadaBleFragmenter.headerBytes + 1,
           SadaBleFragmenter.maxPacketBytes,
-        );
+        ).toInt();
       }
       _expiryTimer = Timer.periodic(const Duration(seconds: 5), (_) {
         for (final reassembler in _reassemblers.values) {
@@ -103,7 +103,7 @@ class SadaPlatformBleTransport implements SadaTransport {
         _peerPacketSizes[peerId] = size.clamp(
           SadaBleFragmenter.headerBytes + 1,
           SadaBleFragmenter.maxPacketBytes,
-        );
+        ).toInt();
         _recalculatePacketSize();
       }
       return;
