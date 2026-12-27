@@ -7,15 +7,18 @@ import '../domain/sada_relay_policy.dart';
 import '../domain/sada_wire_codec.dart';
 import 'sada_transport.dart';
 
-/// Connects a real platform transport to local persistence and relay policy.
-/// No radio implementation is provided here; iOS/Android adapters plug in.
+/// Connects a platform transport to local persistence and relay policy.
+
 class SadaRelayEngine {
   SadaRelayEngine({required this.transport, required this.store});
 
   final SadaTransport transport;
   final SadaLocalStore store;
   StreamSubscription<SadaTransportEvent>? _subscription;
+  final StreamController<void> _changes = StreamController<void>.broadcast();
   bool _started = false;
+
+  Stream<void> get changes => _changes.stream;
 
   Future<void> start() async {
     if (_started) return;
@@ -65,6 +68,7 @@ class SadaRelayEngine {
         for (final comment in queued) {
           await _relayComment(comment, post);
         }
+        _changes.add(null);
       } else if (kind == 'comment') {
         final comment = SadaWireCodec.decodeComment(bytes);
         if (await store.hasSeen(comment.id)) return;
@@ -76,6 +80,7 @@ class SadaRelayEngine {
         )) {
           return;
         }
+        if (parent != null) _changes.add(null);
       }
       await _flushOutbound();
     } on FormatException {
@@ -106,11 +111,19 @@ class SadaRelayEngine {
     }
   }
 
+  /// Flush locally-created messages after a composer saves a new message.
+  Future<void> flushPending() => _flushOutbound();
+
   Future<void> stop() async {
     if (!_started) return;
     _started = false;
     await _subscription?.cancel();
     _subscription = null;
     await transport.stop();
+  }
+
+  Future<void> dispose() async {
+    await stop();
+    await _changes.close();
   }
 }
