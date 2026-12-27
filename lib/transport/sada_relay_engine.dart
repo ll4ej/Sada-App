@@ -1,8 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 
 import '../data/sada_local_store.dart';
 import '../domain/comment.dart';
-import '../domain/post.dart';
 import '../domain/sada_relay_policy.dart';
 import '../domain/sada_wire_codec.dart';
 import 'sada_transport.dart';
@@ -42,8 +42,6 @@ class SadaRelayEngine {
     try {
       if (bytes.isEmpty || bytes.length > SadaWireCodec.maxFrameBytes) return;
       // Decode before trusting any field from a radio peer.
-      final first = String.fromCharCodes(bytes.take(1));
-      if (first != '{') return;
       final kind = _frameKind(bytes);
       if (kind == 'text') {
         final post = SadaWireCodec.decodePost(bytes);
