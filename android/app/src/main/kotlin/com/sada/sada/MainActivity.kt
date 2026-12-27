@@ -132,10 +132,20 @@ class MainActivity : FlutterActivity() {
             requestPermissions(requiredPermissions(), REQUEST_BLE_PERMISSIONS)
             return
         }
+        if (scanning) {
+            result.success(mapOf("maxPacketSize" to 20))
+            return
+        }
+        if (pendingStartResult != null) {
+            result.error("ble_start_pending", "Nearby Bluetooth is still starting", null)
+            return
+        }
+        pendingStartResult = result
         try {
             startBle()
-            result.success(mapOf("maxPacketSize" to 20))
         } catch (error: Exception) {
+            pendingStartResult = null
+            stopBle()
             result.error("ble_start_failed", error.message, null)
         }
     }
@@ -156,8 +166,9 @@ class MainActivity : FlutterActivity() {
         }
         try {
             startBle()
-            result.success(mapOf("maxPacketSize" to 20))
         } catch (error: Exception) {
+            pendingStartResult = null
+            stopBle()
             result.error("ble_start_failed", error.message, null)
         }
     }
@@ -184,6 +195,11 @@ class MainActivity : FlutterActivity() {
             throw IllegalStateException("Could not register the Sada BLE service")
         }
 
+    }
+
+    private fun startRadioDiscovery() {
+        val adapter = bluetoothAdapter
+            ?: throw IllegalStateException("Bluetooth adapter is unavailable")
         advertiser = adapter.bluetoothLeAdvertiser
             ?: throw IllegalStateException("BLE advertising is unavailable on this device")
         val settings = AdvertiseSettings.Builder()
@@ -196,6 +212,7 @@ class MainActivity : FlutterActivity() {
             .addServiceUuid(ParcelUuid(SERVICE_UUID))
             .build()
         advertiser!!.startAdvertising(settings, data, advertiseCallback)
+        advertising = true
         scanner = adapter.bluetoothLeScanner
             ?: throw IllegalStateException("BLE scanning is unavailable on this device")
         val filter = ScanFilter.Builder().setServiceUuid(ParcelUuid(SERVICE_UUID)).build()
@@ -235,6 +252,27 @@ class MainActivity : FlutterActivity() {
     }
 
     private val serverCallback = object : BluetoothGattServerCallback() {
+        override fun onServiceAdded(status: Int, service: BluetoothGattService) {
+            if (service.uuid != SERVICE_UUID) return
+            if (status != BluetoothGatt.GATT_SUCCESS) {
+                val result = pendingStartResult
+                pendingStartResult = null
+                stopBle()
+                result?.error("ble_service_failed", "Could not register the Sada BLE service: $status", null)
+                return
+            }
+            try {
+                startRadioDiscovery()
+                pendingStartResult?.success(mapOf("maxPacketSize" to 20))
+                pendingStartResult = null
+            } catch (error: Exception) {
+                val result = pendingStartResult
+                pendingStartResult = null
+                stopBle()
+                result?.error("ble_start_failed", error.message, null)
+            }
+        }
+
         override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) {
             if (newState == BluetoothProfile.STATE_DISCONNECTED && status != BluetoothGatt.GATT_SUCCESS) {
                 emit(mapOf("kind" to "peer", "peerId" to device.address, "reachable" to false))
@@ -360,6 +398,8 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun stopBle() {
+        pendingStartResult?.error("ble_stopped", "Nearby Bluetooth was stopped before startup completed", null)
+        pendingStartResult = null
         if (scanning) {
             try { scanner?.stopScan(scanCallback) } catch (_: Exception) { }
         }
