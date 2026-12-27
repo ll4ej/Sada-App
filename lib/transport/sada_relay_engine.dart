@@ -33,10 +33,14 @@ class SadaRelayEngine {
   }
 
   Future<void> _onEvent(SadaTransportEvent event) async {
-    if (event is SadaFrameReceived) {
-      await handleFrame(event.bytes);
-    } else if (event is SadaPeerChanged && event.isReachable) {
-      await _flushOutbound();
+    try {
+      if (event is SadaFrameReceived) {
+        await handleFrame(event.bytes);
+      } else if (event is SadaPeerChanged && event.isReachable) {
+        await _flushOutbound();
+      }
+    } on Object {
+      // Keep a transient store/transport failure from breaking peer listening.
     }
   }
 
