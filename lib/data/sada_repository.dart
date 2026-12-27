@@ -46,8 +46,8 @@ class SadaRepository {
     );
     final parent = await _store.getPost(postId);
     if (parent == null || parent.isExpired) return null;
-    final outbound = SadaRelayPolicy.forwardComment(comment, parent);
-    final frame = outbound == null ? null : SadaWireCodec.encodeComment(outbound);
+    final canReachPeers = SadaRelayPolicy.shouldRelayComment(comment, parent);
+    final frame = canReachPeers ? SadaWireCodec.encodeComment(comment) : null;
     return await _store.saveComment(comment, outboundFrame: frame) ? comment : null;
   }
 
