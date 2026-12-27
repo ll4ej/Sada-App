@@ -1,0 +1,71 @@
+import 'dart:convert';
+import 'package:path/path.dart' as p;
+import 'package:sqflite/sqflite.dart';
+import '../domain/comment.dart';
+import '../domain/post.dart';
+
+/// Device-local SQLite persistence. This class never connects to a server.
+class SadaLocalStore {
+  SadaLocalStore._(this._database);
+  final Database _database;
+
+  static Future<SadaLocalStore> open({String name = 'sada_v1.db'}) async {
+    final root = await getDatabasesPath();
+    final db = await openDatabase(p.join(root, name), version: 1, onCreate: (db, version) async {
+      await db.execute('CREATE TABLE posts (id TEXT PRIMARY KEY, payload TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL)');
+      await db.execute('CREATE TABLE comments (id TEXT PRIMARY KEY, post_id TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL)');
+      await db.execute('CREATE INDEX comments_post_idx ON comments(post_id)');
+      await db.execute('CREATE TABLE seen_messages (id TEXT PRIMARY KEY, first_seen_at TEXT NOT NULL)');
+    });
+    return SadaLocalStore._(db);
+  }
+
+  Future<bool> savePost(SadaPost post) async {
+    if (post.isExpired || post.text.trim().isEmpty || post.text.length > 2000) return false;
+    return _database.transaction((txn) async {
+      final inserted = await txn.insert('posts', {'id': post.id, 'payload': jsonEncode(post.toJson()), 'created_at': post.createdAt.toUtc().toIso8601String(), 'expires_at': post.expiresAt.toUtc().toIso8601String()}, conflictAlgorithm: ConflictAlgorithm.ignore);
+      if (inserted == 0) return false;
+      await txn.insert('seen_messages', {'id': post.id, 'first_seen_at': DateTime.now().toUtc().toIso8601String()}, conflictAlgorithm: ConflictAlgorithm.ignore);
+      return true;
+    });
+  }
+
+  Future<bool> saveComment(SadaComment comment) async {
+    if (comment.text.trim().isEmpty || comment.text.length > 1000) return false;
+    return _database.transaction((txn) async {
+      final parent = await txn.query('posts', columns: ['id'], where: 'id = ?', whereArgs: [comment.postId], limit: 1);
+      if (parent.isEmpty) return false;
+      final inserted = await txn.insert('comments', {'id': comment.id, 'post_id': comment.postId, 'payload': jsonEncode(comment.toJson()), 'created_at': comment.createdAt.toUtc().toIso8601String()}, conflictAlgorithm: ConflictAlgorithm.ignore);
+      if (inserted == 0) return false;
+      await txn.insert('seen_messages', {'id': comment.id, 'first_seen_at': DateTime.now().toUtc().toIso8601String()}, conflictAlgorithm: ConflictAlgorithm.ignore);
+      return true;
+    });
+  }
+
+  Future<List<SadaPost>> getFeed({int limit = 100}) async {
+    final rows = await _database.query('posts', orderBy: 'created_at DESC', limit: limit.clamp(1, 500));
+    return rows.map((row) => SadaPost.fromJson(jsonDecode(row['payload']! as String) as Map<String, Object?>)).where((post) => !post.isExpired).toList(growable: false);
+  }
+
+  Future<List<SadaComment>> getComments(String postId) async {
+    final rows = await _database.query('comments', where: 'post_id = ?', whereArgs: [postId]);
+    return numberComments(rows.map((row) => SadaComment.fromJson(jsonDecode(row['payload']! as String) as Map<String, Object?>)));
+  }
+
+  Future<bool> hasSeen(String messageId) async {
+    final rows = await _database.query('seen_messages', columns: ['id'], where: 'id = ?', whereArgs: [messageId], limit: 1);
+    return rows.isNotEmpty;
+  }
+
+  Future<void> purgeExpired() async {
+    final now = DateTime.now().toUtc().toIso8601String();
+    await _database.transaction((txn) async {
+      final expired = await txn.query('posts', columns: ['id'], where: 'expires_at <= ?', whereArgs: [now]);
+      for (final row in expired) { await txn.delete('comments', where: 'post_id = ?', whereArgs: [row['id']]); }
+      await txn.delete('posts', where: 'expires_at <= ?', whereArgs: [now]);
+      await txn.delete('seen_messages', where: 'first_seen_at < ?', whereArgs: [DateTime.now().toUtc().subtract(const Duration(days: 30)).toIso8601String()]);
+    });
+  }
+
+  Future<void> close() => _database.close();
+}
