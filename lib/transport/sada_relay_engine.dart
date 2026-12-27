@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import '../data/sada_local_store.dart';
 import '../domain/comment.dart';
@@ -42,7 +41,7 @@ class SadaRelayEngine {
     try {
       if (bytes.isEmpty || bytes.length > SadaWireCodec.maxFrameBytes) return;
       // Decode before trusting any field from a radio peer.
-      final kind = _frameKind(bytes);
+      final kind = SadaWireCodec.decodeKind(bytes);
       if (kind == 'text') {
         final post = SadaWireCodec.decodePost(bytes);
         if (await store.hasSeen(post.id)) return;
@@ -65,15 +64,6 @@ class SadaRelayEngine {
     } on Object {
       // A malformed peer frame must not terminate the event subscription.
     }
-  }
-
-  String _frameKind(List<int> bytes) {
-    // Codec performs the authoritative JSON validation; this tiny discriminator
-    // only selects the typed decoder and rejects unknown frame kinds.
-    final text = String.fromCharCodes(bytes);
-    if (text.contains('"kind":"text"')) return 'text';
-    if (text.contains('"kind":"comment"')) return 'comment';
-    throw const FormatException('Unknown Sada frame kind');
   }
 
   Future<void> _relayComment(SadaComment comment, SadaPost parent) async {
