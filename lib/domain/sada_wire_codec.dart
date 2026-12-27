@@ -12,6 +12,13 @@ class SadaWireCodec {
   static Uint8List encodePost(SadaPost post) => _encode(post.toJson());
   static Uint8List encodeComment(SadaComment comment) => _encode(comment.toJson());
 
+  /// Returns the validated message kind from a bounded JSON frame.
+  static String decodeKind(List<int> bytes) {
+    final kind = _decode(bytes)['kind'];
+    if (kind == 'text' || kind == 'comment') return kind as String;
+    throw const FormatException('Unknown Sada frame kind');
+  }
+
   static SadaPost decodePost(List<int> bytes) {
     final json = _decode(bytes);
     if (json['kind'] != 'text') throw const FormatException('Frame is not a post');
