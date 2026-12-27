@@ -312,7 +312,7 @@ class MainActivity : FlutterActivity() {
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 connectedGatts.remove(address)
                 writableCharacteristics.remove(address)
-                writeQueues.remove(address)
+                failQueuedWrites(address, "Nearby peer disconnected before all BLE fragments were written")
                 gatt.close()
                 emit(mapOf("kind" to "peer", "peerId" to address, "reachable" to false))
             }
@@ -373,6 +373,13 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun failQueuedWrites(address: String, reason: String) {
+        val pending = writeQueues.remove(address) ?: return
+        while (pending.isNotEmpty()) {
+            pending.removeFirst().batch.finishOne(false, reason)
+        }
+    }
+
     private fun startNextWrite(address: String, gatt: BluetoothGatt) {
         val queue = writeQueues[address] ?: return
         if (queue.isEmpty()) return
@@ -412,7 +419,9 @@ class MainActivity : FlutterActivity() {
         }
         connectedGatts.clear()
         writableCharacteristics.clear()
-        writeQueues.clear()
+        writeQueues.keys.toList().forEach { address ->
+            failQueuedWrites(address, "Nearby Bluetooth stopped before all BLE fragments were written")
+        }
         try { gattServer?.close() } catch (_: Exception) { }
         gattServer = null
         scanner = null
