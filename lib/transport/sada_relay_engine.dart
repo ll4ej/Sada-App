@@ -33,8 +33,11 @@ class SadaRelayEngine {
   }
 
   Future<void> _onEvent(SadaTransportEvent event) async {
-    if (event is! SadaFrameReceived) return;
-    await handleFrame(event.bytes);
+    if (event is SadaFrameReceived) {
+      await handleFrame(event.bytes);
+    } else if (event is SadaPeerChanged && event.isReachable) {
+      await _flushOutbound();
+    }
   }
 
   /// Validates, deduplicates, persists, then forwards a received frame.
