@@ -158,11 +158,7 @@ private final class SadaBleBridge: NSObject, FlutterStreamHandler,
     if central.state == .poweredOn {
       startIfReady()
     } else if central.state == .unauthorized || central.state == .unsupported || central.state == .poweredOff {
-      pendingStart?(FlutterError(code: "ble_unavailable",
-                                 message: "Bluetooth is unavailable or not authorized",
-                                 details: nil))
-      pendingStart = nil
-      emit(["kind": "error", "message": "Bluetooth is unavailable or not authorized"])
+      failBluetoothStart("Bluetooth is unavailable or not authorized")
     }
   }
 
@@ -170,12 +166,18 @@ private final class SadaBleBridge: NSObject, FlutterStreamHandler,
     if peripheral.state == .poweredOn {
       startIfReady()
     } else if peripheral.state == .unauthorized || peripheral.state == .unsupported || peripheral.state == .poweredOff {
-      pendingStart?(FlutterError(code: "ble_unavailable",
-                                 message: "Bluetooth peripheral mode is unavailable or not authorized",
-                                 details: nil))
-      pendingStart = nil
-      emit(["kind": "error", "message": "Bluetooth peripheral mode is unavailable or not authorized"])
+      failBluetoothStart("Bluetooth peripheral mode is unavailable or not authorized")
     }
+  }
+
+  private func failBluetoothStart(_ message: String) {
+    started = false
+    scanning = false
+    central.stopScan()
+    let result = pendingStart
+    pendingStart = nil
+    result?(FlutterError(code: "ble_unavailable", message: message, details: nil))
+    emit(["kind": "error", "message": message])
   }
 
   func peripheralManager(_ peripheral: CBPeripheralManager,
@@ -184,8 +186,10 @@ private final class SadaBleBridge: NSObject, FlutterStreamHandler,
     serviceAdding = false
     guard started else { return }
     guard error == nil else {
-      pendingStart?(FlutterError(code: "ble_service_failed", message: error!.localizedDescription, details: nil))
+      started = false
+      let result = pendingStart
       pendingStart = nil
+      result?(FlutterError(code: "ble_service_failed", message: error!.localizedDescription, details: nil))
       return
     }
     serviceAdded = true
