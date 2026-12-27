@@ -99,11 +99,15 @@ class _SadaHomePageState extends State<SadaHomePage> {
     }
   }
 
+  Future<void> _disposeBle() async {
+    await _changesSubscription?.cancel();
+    await _relayEngine?.dispose();
+    await _transport?.dispose();
+  }
+
   @override
   void dispose() {
-    _changesSubscription?.cancel();
-    _relayEngine?.dispose();
-    _transport?.dispose();
+    unawaited(_disposeBle());
     super.dispose();
   }
 
