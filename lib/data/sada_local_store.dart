@@ -3,6 +3,8 @@ import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 import '../domain/comment.dart';
 import '../domain/post.dart';
+import 'dart:math';
+import 'dart:convert' as convert;
 
 /// Device-local SQLite persistence. This class never connects to a server.
 class SadaLocalStore {
@@ -16,6 +18,7 @@ class SadaLocalStore {
       await db.execute('CREATE TABLE comments (id TEXT PRIMARY KEY, post_id TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL)');
       await db.execute('CREATE INDEX comments_post_idx ON comments(post_id)');
       await db.execute('CREATE TABLE seen_messages (id TEXT PRIMARY KEY, first_seen_at TEXT NOT NULL)');
+      await db.execute('CREATE TABLE app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
     });
     return SadaLocalStore._(db);
   }
@@ -65,6 +68,19 @@ class SadaLocalStore {
       await txn.delete('posts', where: 'expires_at <= ?', whereArgs: [now]);
       await txn.delete('seen_messages', where: 'first_seen_at < ?', whereArgs: [DateTime.now().toUtc().subtract(const Duration(days: 30)).toIso8601String()]);
     });
+  }
+
+
+  /// Stable random token for this installation; never display it as a username.
+  Future<String> getOrCreateAuthorToken() async {
+    final rows = await _database.query('app_meta', columns: ['value'], where: 'key = ?', whereArgs: ['author_token'], limit: 1);
+    if (rows.isNotEmpty) return rows.first['value']! as String;
+    final random = Random.secure();
+    final bytes = List<int>.generate(24, (_) => random.nextInt(256));
+    final token = convert.base64UrlEncode(bytes).replaceAll('=', '');
+    await _database.insert('app_meta', {'key': 'author_token', 'value': token}, conflictAlgorithm: ConflictAlgorithm.ignore);
+    final saved = await _database.query('app_meta', columns: ['value'], where: 'key = ?', whereArgs: ['author_token'], limit: 1);
+    return saved.first['value']! as String;
   }
 
   Future<void> close() => _database.close();
