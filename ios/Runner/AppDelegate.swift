@@ -38,6 +38,8 @@ private final class SadaBleBridge: NSObject, FlutterStreamHandler,
   private var pendingStart: FlutterResult?
   private var started = false
   private var serviceAdded = false
+  private var serviceAdding = false
+  private var scanning = false
 
   private final class BroadcastBatch {
     private var remaining: Int
@@ -174,6 +176,7 @@ private final class SadaBleBridge: NSObject, FlutterStreamHandler,
     started = false
     scanning = false
     central.stopScan()
+    peripheralManager.stopAdvertising()
     let result = pendingStart
     pendingStart = nil
     result?(FlutterError(code: "ble_unavailable", message: message, details: nil))
