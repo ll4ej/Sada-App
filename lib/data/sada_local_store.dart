@@ -65,6 +65,19 @@ class SadaLocalStore {
     return numberComments(rows.map((row) => SadaComment.fromJson(jsonDecode(row['payload']! as String) as Map<String, Object?>)));
   }
 
+  /// Fetch a stored parent post for validating comment relay.
+  Future<SadaPost?> getPost(String postId) async {
+    final rows = await _database.query('posts', where: 'id = ?', whereArgs: [postId], limit: 1);
+    if (rows.isEmpty) return null;
+    return SadaPost.fromJson(jsonDecode(rows.first['payload']! as String) as Map<String, Object?>);
+  }
+
+  /// Read comments queued before their parent post arrived.
+  Future<List<SadaComment>> getPendingComments(String postId) async {
+    final rows = await _database.query('pending_comments', where: 'post_id = ?', whereArgs: [postId]);
+    return numberComments(rows.map((row) => SadaComment.fromJson(jsonDecode(row['payload']! as String) as Map<String, Object?>)));
+  }
+
   Future<bool> hasSeen(String messageId) async {
     final rows = await _database.query('seen_messages', columns: ['id'], where: 'id = ?', whereArgs: [messageId], limit: 1);
     return rows.isNotEmpty;
