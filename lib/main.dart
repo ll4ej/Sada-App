@@ -1,9 +1,12 @@
 // ignore_for_file: deprecated_member_use
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'data/sada_local_store.dart';
 import 'data/sada_repository.dart';
 import 'domain/comment.dart';
 import 'domain/post.dart';
+import 'transport/sada_platform_ble_transport.dart';
+import 'transport/sada_relay_engine.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -28,23 +31,80 @@ class SadaHomePage extends StatefulWidget {
 
 class _SadaHomePageState extends State<SadaHomePage> {
   SadaRepository? _repository;
+  SadaPlatformBleTransport? _transport;
+  SadaRelayEngine? _relayEngine;
+  StreamSubscription<void>? _changesSubscription;
   List<SadaPost> _posts = const [];
   bool _loading = true;
+  bool _nearbyEnabled = false;
   String? _error;
+  String? _nearbyError;
 
   @override
   void initState() { super.initState(); _initialize(); }
 
   Future<void> _initialize() async {
     try {
-      final repository = SadaRepository(await SadaLocalStore.open());
+      final store = await SadaLocalStore.open();
+      final repository = SadaRepository(store);
+      final transport = SadaPlatformBleTransport();
+      final relayEngine = SadaRelayEngine(transport: transport, store: store);
       final posts = await repository.loadFeed();
-      if (!mounted) return;
-      setState(() { _repository = repository; _posts = posts; _loading = false; _error = null; });
+      if (!mounted) {
+        await relayEngine.dispose();
+        await transport.dispose();
+        await store.close();
+        return;
+      }
+      setState(() {
+        _repository = repository;
+        _transport = transport;
+        _relayEngine = relayEngine;
+        _posts = posts;
+        _loading = false;
+        _error = null;
+      });
+      _changesSubscription = relayEngine.changes.listen((_) => _refresh());
+      unawaited(_startNearby());
     } catch (error) {
       if (!mounted) return;
       setState(() { _loading = false; _error = 'تعذر فتح التخزين المحلي: $error'; });
     }
+  }
+
+  Future<void> _startNearby() async {
+    final engine = _relayEngine;
+    if (engine == null || _nearbyEnabled) return;
+    try {
+      await engine.start();
+      if (mounted) setState(() { _nearbyEnabled = true; _nearbyError = null; });
+    } catch (error) {
+      if (mounted) setState(() { _nearbyEnabled = false; _nearbyError = error.toString(); });
+    }
+  }
+
+  Future<void> _toggleNearby() async {
+    final engine = _relayEngine;
+    if (engine == null) return;
+    if (_nearbyEnabled) {
+      await engine.stop();
+      if (mounted) setState(() => _nearbyEnabled = false);
+    } else {
+      await _startNearby();
+      if (mounted && _nearbyError != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذر تشغيل البلوتوث: $_nearbyError')),
+        );
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _changesSubscription?.cancel();
+    _relayEngine?.dispose();
+    _transport?.dispose();
+    super.dispose();
   }
 
   Future<void> _refresh() async {
@@ -72,11 +132,23 @@ class _SadaHomePageState extends State<SadaHomePage> {
       return;
     }
     await _refresh();
+    await _relayEngine?.flushPending();
   }
 
   @override
   Widget build(BuildContext context) => Directionality(textDirection: TextDirection.rtl, child: Scaffold(
-    appBar: AppBar(title: const Text('صدى'), centerTitle: true, actions: [IconButton(tooltip: 'تحديث', onPressed: _refresh, icon: const Icon(Icons.refresh))]),
+    appBar: AppBar(
+      title: const Text('صدى'),
+      centerTitle: true,
+      actions: [
+        IconButton(
+          tooltip: _nearbyEnabled ? 'إيقاف وضع القرب' : 'تشغيل وضع القرب',
+          onPressed: _toggleNearby,
+          icon: Icon(_nearbyEnabled ? Icons.bluetooth_connected : Icons.bluetooth_disabled),
+        ),
+        IconButton(tooltip: 'تحديث', onPressed: _refresh, icon: const Icon(Icons.refresh)),
+      ],
+    ),
     floatingActionButton: FloatingActionButton.extended(onPressed: _compose, icon: const Icon(Icons.edit), label: const Text('اكتب منشوراً')),
     body: _loading ? const Center(child: CircularProgressIndicator())
       : _error != null ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_error!, textAlign: TextAlign.center)))
@@ -84,18 +156,26 @@ class _SadaHomePageState extends State<SadaHomePage> {
       : RefreshIndicator(onRefresh: _refresh, child: ListView.separated(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 100), itemCount: _posts.length,
           separatorBuilder: (_, __) => const SizedBox(height: 12),
-          itemBuilder: (context, index) => _PostCard(post: _posts[index], onTap: () async {
-            final repository = _repository;
-            if (repository == null) return;
-            await Navigator.push(context, MaterialPageRoute(builder: (_) => _ThreadPage(repository: repository, post: _posts[index])));
-          }),
+          itemBuilder: (context, index) => _PostCard(
+            post: _posts[index],
+            nearbyEnabled: _nearbyEnabled,
+            onTap: () async {
+              final repository = _repository;
+              final engine = _relayEngine;
+              if (repository == null || engine == null) return;
+              await Navigator.push(context, MaterialPageRoute(
+                builder: (_) => _ThreadPage(repository: repository, engine: engine, post: _posts[index]),
+              ));
+            },
+          ),
         )),
   ));
 }
 
 class _PostCard extends StatelessWidget {
-  const _PostCard({required this.post, required this.onTap});
+  const _PostCard({required this.post, required this.nearbyEnabled, required this.onTap});
   final SadaPost post;
+  final bool nearbyEnabled;
   final VoidCallback onTap;
   @override
   Widget build(BuildContext context) => Card(margin: EdgeInsets.zero, child: InkWell(
@@ -105,14 +185,22 @@ class _PostCard extends StatelessWidget {
       const SizedBox(height: 12), Text(post.text, style: Theme.of(context).textTheme.bodyLarge),
       const SizedBox(height: 12), const Divider(height: 1),
       const Padding(padding: EdgeInsets.only(top: 10), child: Row(children: [Icon(Icons.chat_bubble_outline, size: 17), SizedBox(width: 7), Text('افتح النقاش'), Spacer(), Icon(Icons.chevron_left, size: 19)])),
-      const SizedBox(height: 8), const Row(children: [Icon(Icons.wifi_off, size: 14), SizedBox(width: 5), Text('محفوظ على هذا الجهاز فقط', style: TextStyle(fontSize: 11))]),
+      const SizedBox(height: 8), Row(children: [
+        Icon(nearbyEnabled ? Icons.bluetooth_searching : Icons.wifi_off, size: 14),
+        const SizedBox(width: 5),
+        Text(
+          nearbyEnabled ? 'وضع القرب يعمل — بانتظار الأجهزة' : 'محفوظ محلياً حتى تشغيل وضع القرب',
+          style: const TextStyle(fontSize: 11),
+        ),
+      ]),
     ])),
   ));
 }
 
 class _ThreadPage extends StatefulWidget {
-  const _ThreadPage({required this.repository, required this.post});
+  const _ThreadPage({required this.repository, required this.engine, required this.post});
   final SadaRepository repository;
+  final SadaRelayEngine engine;
   final SadaPost post;
   @override
   State<_ThreadPage> createState() => _ThreadPageState();
@@ -123,11 +211,20 @@ class _ThreadPageState extends State<_ThreadPage> {
   bool _loading = true;
   bool _sending = false;
   final _controller = TextEditingController();
+  StreamSubscription<void>? _changesSubscription;
 
   @override
-  void initState() { super.initState(); _load(); }
+  void initState() {
+    super.initState();
+    _load();
+    _changesSubscription = widget.engine.changes.listen((_) => _load());
+  }
   @override
-  void dispose() { _controller.dispose(); super.dispose(); }
+  void dispose() {
+    _changesSubscription?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
 
   Future<void> _load() async {
     final comments = await widget.repository.loadThread(widget.post.id);
@@ -145,6 +242,7 @@ class _ThreadPageState extends State<_ThreadPage> {
       return;
     }
     _controller.clear();
+    await widget.engine.flushPending();
     await _load();
     if (mounted) setState(() => _sending = false);
   }
