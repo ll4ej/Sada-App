@@ -1,61 +1,82 @@
-# Sada peer protocol v1 (text-only draft)
+# Sada peer protocol v1 (text-only)
 
-Status: initial contract for implementation; not yet validated on devices.
+Status: wire-format contract for the current Flutter domain models. Bluetooth
+transport and device-to-device delivery are not implemented yet.
 
-## Transport-independent envelope
+## Frame encoding
 
-Messages are UTF-8 JSON objects with a required integer `v: 1` and a `type` discriminator. Transport framing is separate: implementations must impose a maximum frame size and support chunking only if later required.
+Each frame is one UTF-8 JSON object. The current codec enforces a maximum
+encoded frame size of 16 KiB. Version is the integer `v: 1`; the discriminator
+is `kind` (not `type`). Transport adapters must preserve the exact bytes or
+decode and re-encode without changing immutable message fields.
 
-### Post
+## Post frame
 
 ```json
 {
   "v": 1,
-  "type": "post",
   "id": "immutable-random-id",
   "author_token": "installation-scoped-random-token",
   "kind": "text",
   "text": "Post body",
-  "created_at": "2026-01-01T12:00:00.000Z",
-  "expires_at": "2026-01-02T12:00:00.000Z",
+  "created_at": "2026-12-27T12:00:00.000Z",
+  "expires_at": "2026-12-28T12:00:00.000Z",
   "hop_count": 0,
   "max_hops": 8
 }
 ```
 
-### Comment
+## Comment frame
 
 ```json
 {
   "v": 1,
-  "type": "comment",
+  "kind": "comment",
   "id": "immutable-random-id",
   "post_id": "parent-post-id",
   "author_token": "installation-scoped-random-token",
   "text": "Comment body",
-  "created_at": "2026-01-01T12:05:00.000Z",
+  "created_at": "2026-12-27T12:05:00.000Z",
   "hop_count": 0,
   "max_hops": 8
 }
 ```
 
-## Validation
+Comment relay fields default to 0 and 8 when decoding older v1 comments
+without those fields. New senders should always include them.
 
-- Reject unknown protocol versions and message types.
-- Reject empty text and text exceeding the MVP limit of 2,000 Unicode characters.
-- Reject invalid timestamps, negative hop counts, and hop counts greater than max_hops.
-- Apply a conservative maximum encoded message size at the transport boundary.
-- Expired messages are not displayed or relayed.
-- Deduplicate posts and comments independently by immutable ID.
+## Validation and limits
+
+- Reject unknown versions and mismatched frame kinds.
+- Posts: non-empty text up to 2,000 characters.
+- Comments: non-empty text up to 1,000 characters.
+- Reject empty frames, frames over 16 KiB, invalid JSON, and invalid envelopes.
+- Reject negative hop counts, max_hops below 1, or hop_count above max_hops.
+- Posts are expired when current UTC time is at or after expires_at.
+- A comment is relay-eligible only while its parent post is valid and both
+  comment and parent remain below their hop limits.
+- Persist and deduplicate each unseen message by immutable ID before relay.
+
+## Relay behavior
+
+A relay must preserve id, author_token, body, and original timestamps. It
+increments hop_count by exactly one in the forwarded copy. It must not forward
+expired posts, comments whose parent is expired/missing, or messages at their
+hop limit. The local receiver should save valid messages before scheduling
+outbound relay. Pending comments may be stored until their parent post arrives,
+but must not be relayed until the parent is known and valid.
 
 ## Comment numbering
 
-The UI label is not transmitted as authoritative identity. Each device derives the visible number from the accepted comment order for that post. For deterministic convergence across peers, v1 sorts comments by `created_at` (UTC), then by immutable `id` as a tie-breaker, and assigns 1-based numbers. This means a late-arriving earlier timestamp can change displayed numbering; clients should refresh the labels when the thread changes.
+Visible numbers are derived locally per post; they are not transmitted as
+identity. Sort accepted comments by created_at in UTC, then immutable id as a
+tie-breaker, and assign 1-based numbers. A late-arriving earlier comment can
+change the displayed sequence.
 
-## Relay
+## Privacy and platform constraints
 
-A peer stores each valid unseen message before attempting to relay it. A forwarded message increments `hop_count`; it must not alter the message ID, author token, body, or original timestamps. Do not relay when `hop_count >= max_hops` or the expiry time has passed.
-
-## Privacy caveat
-
-The author token is pseudonymous metadata, not a real identity. It may allow the same app installation to be correlated across posts. Do not expose it in the interface. Future protocol review must consider token rotation, abuse prevention, and metadata leakage before public release.
+author_token is pseudonymous installation metadata, not verified identity.
+Never show it in the UI. BLE discovery and background delivery behavior must
+be validated on physical iOS and Android devices. In particular, iOS background
+execution restrictions mean continuous relay cannot be promised when an app is
+suspended or terminated.
