@@ -40,3 +40,18 @@ core discovery, feed, comments, or relay.
 The native folders are generated Flutter scaffolding only. They do not provide
 BLE discovery, advertising, connections, or mesh forwarding until concrete
 native adapters and device tests are implemented.
+
+
+## Shared relay engine
+
+`lib/transport/sada_relay_engine.dart` now connects the transport event stream
+to the shared wire codec, local SQLite store, and relay policy. For each
+received frame it validates the JSON envelope, checks the message ID against
+the local seen set, persists the original message, then broadcasts a forwarded
+copy with one additional hop. Comments received before their parent are held
+locally and considered for relay when that parent arrives.
+
+This is still transport-independent orchestration. It does not discover peers,
+advertise BLE services, fragment/reassemble BLE packets, or provide background
+execution. Those responsibilities remain with the native adapters and must be
+verified on physical iOS and Android devices.
