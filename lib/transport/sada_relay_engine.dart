@@ -2,6 +2,7 @@ import 'dart:async';
 
 import '../data/sada_local_store.dart';
 import '../domain/comment.dart';
+import '../domain/post.dart';
 import '../domain/sada_relay_policy.dart';
 import '../domain/sada_wire_codec.dart';
 import 'sada_transport.dart';
