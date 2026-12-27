@@ -61,6 +61,11 @@ class SadaPlatformBleTransport implements SadaTransport {
     } catch (_) {
       await _nativeSubscription?.cancel();
       _nativeSubscription = null;
+      try {
+        await _methods.invokeMethod<void>('stop');
+      } on Object {
+        // Preserve the original startup error if native cleanup also fails.
+      }
       rethrow;
     }
   }
