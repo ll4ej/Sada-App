@@ -59,7 +59,9 @@ class SadaRelayEngine {
         if (!await store.savePost(
           post,
           outboundFrame: forwarded == null ? null : SadaWireCodec.encodePost(forwarded),
-        )) return;
+        )) {
+          return;
+        }
         for (final comment in queued) {
           await _relayComment(comment, post);
         }
@@ -71,7 +73,9 @@ class SadaRelayEngine {
         if (!await store.saveComment(
           comment,
           outboundFrame: forwarded == null ? null : SadaWireCodec.encodeComment(forwarded),
-        )) return;
+        )) {
+          return;
+        }
       }
       await _flushOutbound();
     } on FormatException {
