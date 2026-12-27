@@ -155,7 +155,7 @@ private final class SadaBleBridge: NSObject, FlutterStreamHandler,
   func centralManagerDidUpdateState(_ central: CBCentralManager) {
     if central.state == .poweredOn {
       startIfReady()
-    } else if central.state == .unauthorized || central.state == .unsupported {
+    } else if central.state == .unauthorized || central.state == .unsupported || central.state == .poweredOff {
       pendingStart?(FlutterError(code: "ble_unavailable",
                                  message: "Bluetooth is unavailable or not authorized",
                                  details: nil))
@@ -167,7 +167,7 @@ private final class SadaBleBridge: NSObject, FlutterStreamHandler,
   func peripheralManagerDidUpdateState(_ peripheral: CBPeripheralManager) {
     if peripheral.state == .poweredOn {
       startIfReady()
-    } else if peripheral.state == .unauthorized || peripheral.state == .unsupported {
+    } else if peripheral.state == .unauthorized || peripheral.state == .unsupported || peripheral.state == .poweredOff {
       pendingStart?(FlutterError(code: "ble_unavailable",
                                  message: "Bluetooth peripheral mode is unavailable or not authorized",
                                  details: nil))
@@ -179,6 +179,7 @@ private final class SadaBleBridge: NSObject, FlutterStreamHandler,
   func peripheralManager(_ peripheral: CBPeripheralManager,
                          didAdd service: CBService,
                          error: Error?) {
+    guard started else { return }
     guard error == nil else {
       pendingStart?(FlutterError(code: "ble_service_failed", message: error!.localizedDescription, details: nil))
       pendingStart = nil
